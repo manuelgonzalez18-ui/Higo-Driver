@@ -49,6 +49,7 @@ $acceptTerms = (string) ($_POST['accept_terms'] ?? '') === '1';
 $acceptPrivacy = (string) ($_POST['accept_privacy'] ?? '') === '1';
 $acceptContact = (string) ($_POST['accept_contact'] ?? '') === '1';
 $source = trim((string) ($_POST['source'] ?? 'higodriver.com'));
+if (!preg_match('/^higodriver\.com(?::[a-z0-9_-]{1,48})?$/D', $source)) $source = 'higodriver.com';
 $idempotencyKey = trim((string) ($_POST['idempotency_key'] ?? ''));
 
 $required = [
@@ -103,8 +104,9 @@ foreach ($smtpConfigCandidates as $candidate) {
     }
 }
 if ($smtpCfg === null) rd_send(503, ['ok' => false, 'error' => 'mail_config_missing']);
+$mailReady = true;
 foreach (['host', 'port', 'username', 'password', 'from_email'] as $key) {
-    if (empty($smtpCfg[$key])) rd_send(503, ['ok' => false, 'error' => 'mail_config_invalid']);
+    if (empty($smtpCfg[$key])) $mailReady = false;
 }
 if (empty($smtpCfg['higo_app_ingest_secret'])) {
     rd_send(503, ['ok' => false, 'error' => 'admin_integration_not_configured']);
@@ -191,8 +193,8 @@ $syncPayload = [
 
 if ($existingId !== null) {
     $existing = $stored['applications'][$applicationId] ?? [];
-    if (($existing['status'] ?? '') === 'received') {
-        rd_sync_higo_application($smtpCfg, $syncPayload + ['status' => 'received']);
+    if (in_array(($existing['status'] ?? ''), ['received','under_review','documents_requested','documents_submitted','correction_requested','approved','converted','waitlist','rejected'], true)) {
+        if (!rd_sync_higo_application($smtpCfg, $syncPayload + ['status' => 'received'])) rd_send(503, ['ok' => false, 'error' => 'admin_sync_failed']);
         rd_send(200, [
             'ok' => true,
             'application_id' => $applicationId,
@@ -203,57 +205,22 @@ if ($existingId !== null) {
 }
 
 if (!rd_sync_higo_application($smtpCfg, $syncPayload + [
-    'status' => 'pending_delivery',
+    'status' => 'received',
     'confirmation_email_sent' => false,
 ])) {
     rd_send(503, ['ok' => false, 'error' => 'admin_sync_failed']);
 }
 
-$vehicleLabels = ['moto' => 'Moto', 'carro' => 'Carro', 'camioneta' => 'Camioneta'];
-$safe = function (string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); };
-$adminRows = [
-    'Código' => $applicationId,
-    'Nombre' => $fullName,
-    'Cédula' => $cedula,
-    'Teléfono' => $phone,
-    'Correo' => $email,
-    'Ciudad / zona' => $city,
-    'Modalidad' => $vehicleLabels[$vehicleType],
-    'Vehículo' => trim($vehicleBrand . ' ' . $vehicleModel),
-    'Año' => $vehicleYear === '' ? 'No indicado' : $vehicleYear,
-    'Color' => $vehicleColor,
-    'Placa' => $licensePlate,
-    'Acepta contacto' => $acceptContact ? 'Sí' : 'No',
-    'Versión Términos' => $termsVersion,
-    'Versión Privacidad' => $privacyVersion,
-];
-$rowsHtml = '';
-$plain = "Nueva solicitud Higo Driver\n" . str_repeat('-', 48) . "\n";
-foreach ($adminRows as $label => $value) {
-    $rowsHtml .= '<tr><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:#64748b;font-size:12px;font-weight:700;width:180px;">' . $safe($label) . '</td><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:#0f172a;font-size:14px;">' . $safe($value) . '</td></tr>';
-    $plain .= $label . ': ' . $value . "\n";
-}
-
-$adminHtml = '<!doctype html><html lang="es"><body style="margin:0;background:#f1f5f9;font-family:Arial,sans-serif;padding:24px;">'
-    . '<table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="640" style="max-width:640px;background:#fff;border-radius:14px;overflow:hidden;">'
-    . '<tr><td style="padding:24px;background:#315ef4;color:#fff;"><h1 style="margin:0;font-size:22px;">Nueva solicitud Higo Driver</h1><p style="margin:6px 0 0;">' . $safe($applicationId) . '</p></td></tr>'
-    . '<tr><td style="padding:22px;"><table role="presentation" width="100%" style="border:1px solid #e5e7eb;border-radius:10px;border-collapse:collapse;">' . $rowsHtml . '</table>'
-    . '<p style="margin:18px 0 0;color:#475569;font-size:13px;">Esta solicitud también está disponible en el panel administrativo de Higo App.</p></td></tr>'
-    . '</table></td></tr></table></body></html>';
-
-$adminSubject = 'Nueva solicitud Higo Driver - ' . $applicationId;
-$adminSent = rd_smtp_send($smtpCfg, 'admin@higodriver.com', $adminSubject, $adminHtml, $plain, $email);
-if (!$adminSent) {
-    rd_update_application_status($applicationId, 'delivery_failed');
-    rd_sync_higo_application($smtpCfg, $syncPayload + [
-        'status' => 'delivery_failed',
-        'confirmation_email_sent' => false,
-    ]);
-    rd_send(502, ['ok' => false, 'error' => 'mail_failed']);
-}
-
+// Central storage is the source of truth. Do not fail signup because notification delivery fails.
+// The operator already has the dossier in the existing protected panel, so avoid emailing PII.
 rd_update_application_status($applicationId, 'received');
-
+$syncResult = null;
+// The first central write was already confirmed. Notification timeouts cannot invalidate it.
+rd_sync_higo_application($smtpCfg, $syncPayload + [
+    'status' => 'received', 'confirmation_email_sent' => false, 'auto_invite' => true
+], $syncResult);
+$inviteSent = (bool) ($syncResult['invite_sent'] ?? false);
+$safe = static function (string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); };
 $applicantSubject = 'Recibimos tu solicitud Higo Driver - ' . $applicationId;
 $statusUrl = 'https://higodriver.com/status/?id=' . rawurlencode($applicationId);
 $applicantPlain = "Hola {$fullName},\n\nRecibimos tu pre-registro como conductor Higo.\nCódigo: {$applicationId}\nConsulta el estado: {$statusUrl}\n\nNo envíes documentos por enlaces no oficiales. El equipo te indicará el siguiente paso.\n";
@@ -265,7 +232,11 @@ $applicantHtml = '<!doctype html><html lang="es"><body style="margin:0;backgroun
     . '<p><a href="' . $safe($statusUrl) . '" style="color:#315ef4;font-weight:700;">Consultar estado</a></p>'
     . '<p style="color:#64748b;font-size:13px;">No envíes documentos por enlaces no oficiales. El equipo Higo te indicará el siguiente paso.</p></td></tr>'
     . '</table></td></tr></table></body></html>';
-$confirmationSent = rd_smtp_send($smtpCfg, $email, $applicantSubject, $applicantHtml, $applicantPlain, (string) $smtpCfg['from_email']);
+$confirmationSent = $inviteSent;
+if (!$confirmationSent && $mailReady) {
+    try { $confirmationSent = rd_smtp_send($smtpCfg, $email, $applicantSubject, $applicantHtml, $applicantPlain, (string) $smtpCfg['from_email']); }
+    catch (Throwable $e) { error_log('register-driver: confirmation mail unavailable'); }
+}
 
 $centralSynced = rd_sync_higo_application($smtpCfg, $syncPayload + [
     'status' => 'received',
@@ -281,6 +252,7 @@ rd_send(200, [
     'application_id' => $applicationId,
     'status_url' => '/status/?id=' . rawurlencode($applicationId),
     'confirmation_email_sent' => $confirmationSent,
+    'invite_sent' => $inviteSent,
     'admin_sync_confirmed' => $centralSynced,
 ]);
 
@@ -294,7 +266,7 @@ function rd_update_application_status(string $applicationId, string $status): vo
     });
 }
 
-function rd_sync_higo_application(array $cfg, array $payload): bool {
+function rd_sync_higo_application(array $cfg, array $payload, ?array &$result = null): bool {
     $secret = trim((string) ($cfg['higo_app_ingest_secret'] ?? ''));
     if ($secret === '') return false;
     $baseUrl = rtrim((string) ($cfg['higo_app_base_url'] ?? 'https://higoapp.com'), '/');

@@ -23,7 +23,7 @@
     <link rel="canonical" href="https://higodriver.com/">
     <link rel="icon" type="image/svg+xml" href="/assets/logo.svg?v=20260724b">
     <link rel="stylesheet" href="/assets/style.css?v=20260724b">
-    <script src="/assets/app.js?v=20260724b" defer></script>
+    <script src="/assets/app.js?v=20261225capture" defer></script>
 
     <script type="application/ld+json">
     {
@@ -121,7 +121,7 @@
         <ol class="steps">
             <li><span>01</span><div><h3>Completa el pre-registro</h3><p>Envía tus datos de contacto, zona y vehículo. No solicitamos fotos de documentos aquí.</p></div></li>
             <li><span>02</span><div><h3>Recibe tu código</h3><p>Te mostramos un identificador de solicitud y enviamos una confirmación al correo indicado.</p></div></li>
-            <li><span>03</span><div><h3>Continúa la verificación</h3><p>El equipo revisa tu solicitud y te indica cómo completar los documentos dentro del flujo seguro de Higo.</p></div></li>
+            <li><span>03</span><div><h3>Continúa la verificación</h3><p>Si tu solicitud cumple los filtros iniciales de la zona, recibirás automáticamente el enlace seguro. Otras solicitudes pasarán a revisión inicial.</p></div></li>
             <li><span>04</span><div><h3>Activa tu membresía</h3><p>Una vez aprobado, consulta la oferta vigente en Higo Pay, activa tu plan y conéctate.</p></div></li>
         </ol>
     </section>
@@ -142,42 +142,38 @@
     <section id="registro" class="section">
         <div class="registration-layout">
             <div class="registration-copy">
-                <p class="eyebrow">Pre-registro</p><h2>Empieza tu solicitud</h2><p>Completa tres pasos breves. Al terminar recibirás un código para consultar el estado.</p>
-                <ul class="check-list"><li>Sin archivos adjuntos</li><li>Datos básicos y del vehículo</li><li>Aceptación legal versionada</li><li>Confirmación por correo</li></ul>
+                <p class="eyebrow">Pre-registro</p><h2>Empieza tu solicitud</h2><p>Completa dos pasos breves. Al terminar recibirás un código para consultar el estado.</p>
+                <ul class="check-list"><li>Sin archivos adjuntos</li><li>Datos básicos y del vehículo</li><li>Aceptación legal versionada</li><li>Enlace seguro y seguimiento</li></ul>
                 <a class="text-link" href="/status/">Ya tengo un código de solicitud →</a>
             </div>
 
             <form id="driverRegisterForm" class="register-form" novalidate>
-                <div class="form-progress" aria-label="Progreso del formulario"><span class="progress-bar"><i id="progressFill"></i></span><span id="progressText">Paso 1 de 3</span></div>
+                <div class="form-progress" aria-label="Progreso del formulario"><span class="progress-bar"><i id="progressFill"></i></span><span id="progressText">Paso 1 de 2</span></div>
 
                 <fieldset class="form-step is-active" data-step="1">
                     <legend>Datos personales</legend>
                     <div class="field-grid">
                         <div class="field field-wide"><label for="full_name">Nombre y apellido</label><input id="full_name" name="full_name" type="text" required minlength="3" maxlength="100" autocomplete="name" placeholder="Juan Pérez"></div>
-                        <div class="field"><label for="cedula">Cédula</label><input id="cedula" name="cedula" type="text" required maxlength="16" autocomplete="off" placeholder="V-12345678"></div>
                         <div class="field"><label for="phone">Teléfono / WhatsApp</label><input id="phone" name="phone" type="tel" required maxlength="20" autocomplete="tel" inputmode="tel" placeholder="0412-1234567"></div>
                         <div class="field"><label for="email">Correo electrónico</label><input id="email" name="email" type="email" required maxlength="160" autocomplete="email" placeholder="tu@correo.com"></div>
                         <div class="field"><label for="city">Ciudad o zona</label><input id="city" name="city" type="text" required maxlength="80" autocomplete="address-level2" placeholder="Higuerote"></div>
+                        <div class="field field-wide"><label for="vehicle_type">Modalidad</label><select id="vehicle_type" name="vehicle_type" required><option value="">Selecciona una modalidad</option><option value="moto">Moto</option><option value="carro">Carro</option><option value="camioneta">Camioneta</option></select></div>
                     </div>
                     <div class="step-actions"><button type="button" class="btn btn-primary next-step">Continuar</button></div>
                 </fieldset>
 
                 <fieldset class="form-step" data-step="2" hidden>
-                    <legend>Datos del vehículo</legend>
+                    <legend>Identificación y vehículo</legend>
+                    <p class="catalog-note">Completa los datos necesarios para validar tu solicitud. No necesitas adjuntar archivos todavía.</p>
                     <div class="field-grid">
-                        <div class="field field-wide"><label for="vehicle_type">Modalidad</label><select id="vehicle_type" name="vehicle_type" required><option value="">Selecciona una modalidad</option><option value="moto">Moto</option><option value="carro">Carro</option><option value="camioneta">Camioneta</option></select></div>
+                        <div class="field"><label for="cedula">Cédula</label><input id="cedula" name="cedula" type="text" required maxlength="16" autocomplete="off" placeholder="V-12345678"></div>
                         <div class="field"><label for="vehicle_brand">Marca</label><input id="vehicle_brand" name="vehicle_brand" type="text" required maxlength="60" placeholder="Toyota"></div>
                         <div class="field"><label for="vehicle_model">Modelo</label><input id="vehicle_model" name="vehicle_model" type="text" required maxlength="60" placeholder="Corolla"></div>
                         <div class="field"><label for="vehicle_year">Año</label><input id="vehicle_year" name="vehicle_year" type="number" min="1950" max="2030" inputmode="numeric" placeholder="2020"></div>
                         <div class="field"><label for="vehicle_color">Color</label><input id="vehicle_color" name="vehicle_color" type="text" required maxlength="40" placeholder="Blanco"></div>
                         <div class="field field-wide"><label for="license_plate">Placa</label><input id="license_plate" name="license_plate" type="text" required maxlength="12" autocomplete="off" placeholder="ABC123"></div>
                     </div>
-                    <div class="step-actions split"><button type="button" class="btn btn-secondary prev-step">Atrás</button><button type="button" class="btn btn-primary next-step">Continuar</button></div>
-                </fieldset>
-
-                <fieldset class="form-step" data-step="3" hidden>
-                    <legend>Confirmación</legend>
-                    <div class="review-box" id="reviewBox"></div>
+                    <h3>Confirmación</h3>
                     <div class="consent-list">
                         <label class="consent"><input type="checkbox" name="accept_terms" value="1" required><span>Acepto los <a href="/terms-and-conditions/" target="_blank" rel="noopener">Términos y Condiciones</a> vigentes.</span></label>
                         <label class="consent"><input type="checkbox" name="accept_privacy" value="1" required><span>He leído la <a href="/privacy/" target="_blank" rel="noopener">Política de Privacidad</a> y autorizo el tratamiento de los datos de esta solicitud.</span></label>
@@ -185,7 +181,7 @@
                     </div>
                     <input type="hidden" name="terms_version" id="termsVersion" value="2026-05-19">
                     <input type="hidden" name="privacy_version" id="privacyVersion" value="2026-05-19">
-                    <input type="hidden" name="source" value="higodriver.com">
+                    <input type="hidden" name="source" value="higodriver.com" id="captureSource">
                     <input type="hidden" name="idempotency_key" id="idempotencyKey">
                     <div class="hp-field" aria-hidden="true"><label for="website">Sitio web</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
                     <div class="step-actions split"><button type="button" class="btn btn-secondary prev-step">Atrás</button><button type="submit" class="btn btn-primary" id="submitBtn">Enviar pre-registro</button></div>

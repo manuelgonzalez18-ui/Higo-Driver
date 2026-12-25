@@ -92,7 +92,7 @@
         var text = document.getElementById('progressText');
         if (progress) progress.style.width = (step / steps.length * 100) + '%';
         if (text) text.textContent = 'Paso ' + step + ' de ' + steps.length;
-        if (step === 3) renderReview(form);
+
         track('form_step', { step: String(step) });
     }
 
@@ -143,6 +143,9 @@
         var form = document.getElementById('driverRegisterForm');
         if (!form) return;
         var submit = document.getElementById('submitBtn');
+        var source = document.getElementById('captureSource');
+        var ref = (new URLSearchParams(location.search).get('ref') || '').trim().toLowerCase();
+        if (source && /^[a-z0-9_-]{1,48}$/.test(ref)) source.value = 'higodriver.com:' + ref;
         var idempotency = document.getElementById('idempotencyKey');
         if (idempotency && !idempotency.value) idempotency.value = randomKey();
 
@@ -154,7 +157,7 @@
         form.querySelectorAll('.next-step').forEach(function (button) {
             button.addEventListener('click', function () {
                 var step = currentStep(form);
-                if (validateStep(form, step)) showStep(form, Math.min(step + 1, 3));
+                if (validateStep(form, step)) showStep(form, Math.min(step + 1, form.querySelectorAll('.form-step').length));
             });
         });
         form.querySelectorAll('.prev-step').forEach(function (button) {
@@ -168,7 +171,9 @@
 
         form.addEventListener('submit', function (event) {
             event.preventDefault();
-            if (!validateStep(form, 3)) return;
+            if (currentStep(form) !== 2) { if (validateStep(form, 1)) showStep(form, 2); return; }
+            if (Array.from(form.querySelectorAll('.form-step[data-step="1"] input, .form-step[data-step="1"] select')).some(control => !control.checkValidity())) { showStep(form, 1); validateStep(form, 1); return; }
+            if (!validateStep(form, 2)) return;
             submit.disabled = true;
             var original = submit.textContent;
             submit.textContent = 'Enviando…';
@@ -201,10 +206,12 @@
                     }
                     var applicationId = result.body.application_id;
                     var statusUrl = result.body.status_url || ('/status/?id=' + encodeURIComponent(applicationId));
-                    localStorage.setItem('higo_driver_application', JSON.stringify({ id: applicationId, created_at: new Date().toISOString() }));
+                    try { localStorage.setItem('higo_driver_application', JSON.stringify({ id: applicationId, created_at: new Date().toISOString() })); } catch (error) {}
                     track('application_submitted', { vehicle_type: form.elements.vehicle_type.value, city: form.elements.city.value.slice(0, 40) });
-                    setFormStatus('ok', '<strong>¡Pre-registro recibido!</strong><br>Guarda este código:<br><span class="application-code">' + escapeHtml(applicationId) + '</span><br><a href="' + escapeHtml(statusUrl) + '">Consultar estado de la solicitud →</a>');
+                    var nextCopy = result.body.invite_sent ? 'Te enviamos el enlace seguro para cargar recaudos. Revisa tu correo.' : (result.body.confirmation_email_sent ? 'Revisa tu correo y consulta el estado para continuar.' : 'Tu solicitud quedó registrada. Si no recibes correo, consulta el estado y solicita un nuevo enlace cuando esté habilitado.');
+                    setFormStatus('ok', '<strong>¡Pre-registro recibido!</strong><br>Guarda este código:<br><span class="application-code">' + escapeHtml(applicationId) + '</span><br>' + escapeHtml(nextCopy) + '<br><a href="' + escapeHtml(statusUrl) + '">Consultar estado y recuperar enlace →</a>');
                     form.reset();
+                    if (source && /^[a-z0-9_-]{1,48}$/.test(ref)) source.value = 'higodriver.com:' + ref;
                     if (idempotency) idempotency.value = randomKey();
                     showStep(form, 1);
                 })
@@ -217,6 +224,8 @@
         var form = document.getElementById('applicationStatusForm');
         if (!form) return;
         var result = document.getElementById('statusResult');
+        var resend = document.getElementById('resendLink');
+        var resendMessage = document.getElementById('resendMessage');
         var params = new URLSearchParams(location.search);
         var id = params.get('id');
         if (id) form.elements.application_id.value = id.toUpperCase();
@@ -232,12 +241,14 @@
             var original = button.textContent;
             button.textContent = 'Consultando…';
             result.className = 'status-result';
+            if (resend) resend.hidden = true;
             var payload = new FormData(form);
             fetch(API_ROOT + '/application-status.php', { method: 'POST', body: payload })
                 .then(function (response) { return safeJson(response).then(function (body) { return { response: response, body: body }; }); })
                 .then(function (data) {
                     if (!data.response.ok || !data.body.ok) throw new Error(data.body.error === 'not_found' ? 'No encontramos una solicitud con esos datos.' : 'No pudimos consultar la solicitud.');
                     var status = data.body.status;
+                    if (resend) resend.hidden = !['received','documents_requested','correction_requested'].includes(status);
                     var stageMap = {
                         pending_delivery: 0,
                         delivery_failed: 0,
@@ -264,6 +275,21 @@
                     track('status_lookup', { result: 'not_found' });
                 })
                 .finally(function () { button.disabled = false; button.textContent = original; });
+        });
+        if (resend) resend.addEventListener('click', async function () {
+            if (!form.reportValidity()) return;
+            resend.disabled = true;
+            resendMessage.textContent = 'Solicitando enlace…';
+            try {
+                var response = await fetch('https://higoapp.com/api/driver-application-resend.php', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({application_id: form.elements.application_id.value, email: form.elements.email.value})
+                });
+                var data = await safeJson(response);
+                if (!response.ok || !data.ok) throw new Error('No pudimos solicitar el enlace en este momento. Intenta más tarde.');
+                resendMessage.textContent = data.message;
+            } catch (error) { resendMessage.textContent = error.message || 'Comprueba tu conexión e intenta nuevamente.'; }
+            finally { resend.disabled = false; }
         });
     }
 

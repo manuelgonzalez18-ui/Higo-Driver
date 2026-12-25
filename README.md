@@ -4,11 +4,11 @@ Sitio público de información, pre-registro y seguimiento para aspirantes a con
 
 ## Flujo implementado
 
-1. El aspirante completa un pre-registro sin adjuntar documentos.
+1. El aspirante completa dos pasos de pre-registro sin adjuntar documentos. El código y los datos se registran en Higo App antes de intentar enviar correo.
 2. El servidor genera un código `HD-YYYYMMDD-XXXXXXXX`.
-3. La solicitud se envía por SMTP al equipo y se confirma al aspirante.
+3. La solicitud aparece directamente en el panel protegido. El correo al aspirante es una notificación, no una condición de registro.
 4. El código y el correo permiten consultar el estado en `/status/`.
-5. Los documentos se solicitan posteriormente mediante el onboarding seguro de Higo.
+5. Para solicitudes válidas de Higuerote/Brión sin duplicados, Higo App intenta enviar automáticamente un enlace seguro por email. Otras solicitudes mantienen la revisión manual. Cada documento se guarda por separado; completar seis no equivale a aprobación.
 6. Los precios y períodos no están fijados en el HTML: `/api/public-config.php` publica el catálogo vigente.
 
 ## Archivos privados en Hostinger
@@ -130,3 +130,9 @@ Si responde `mail_config_missing`, revisa que `/Private/smtp-config.php` sea leg
 find api -name '*.php' -print0 | xargs -0 -n1 php -l
 node --check assets/app.js
 ```
+
+## Captación v2
+- Enlaces por promotora/línea: https://higodriver.com/?ref=brion-linea-01 (slug de hasta 48 caracteres). Solo atribución, no autorización.
+- El portal permite recuperar por correo el enlace vencido desde /status/; nunca devuelve el token al consultante. No comparte recaudos por WhatsApp.
+- Dependencia de despliegue: Higo App debe tener la migración 20261225022000_driver_capture_progress y endpoints driver-application-progress.php y driver-application-resend.php **antes** de publicar este portal. Conservar el código antiguo hasta ese punto. Verificar flujo en staging/QA y luego realizar smoke en producción sin enviar correos de prueba no autorizados.
+- Las pruebas son sintéticas. npm innecesario: node --test tests/capture-progress.test.mjs, node --check assets/app.js y assets/documents.js, php -l api/register-driver.php.

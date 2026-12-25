@@ -1,0 +1,27 @@
+name: Driver portal capture checks
+on:
+  pull_request:
+    paths:
+      - 'assets/**'
+      - 'api/**'
+      - 'documents/**'
+      - 'status/**'
+      - 'index.html'
+      - 'tests/capture-progress.test.mjs'
+      - '.github/workflows/capture-progress.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          php -v
+          php -l api/register-driver.php
+          node --check assets/app.js
+          node --check assets/documents.js
+          node --test tests/capture-progress.test.mjs
