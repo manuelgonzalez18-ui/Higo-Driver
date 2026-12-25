@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Carga segura de documentos · Higo Driver</title>
     <meta name="robots" content="noindex,nofollow,noarchive">
+    <meta name="referrer" content="no-referrer">
     <meta name="theme-color" content="#07132f">
     <link rel="icon" type="image/svg+xml" href="/assets/logo.svg?v=20260724b">
-    <link rel="stylesheet" href="/assets/documents.css?v=20260804a">
-    <script src="/assets/documents.js?v=20260804b" defer></script>
+    <link rel="stylesheet" href="/assets/documents.css?v=20261225capture">
+    <script src="/assets/documents.js?v=20261225capture" defer></script>
 </head>
 <body>
     <header class="header">
@@ -37,60 +38,85 @@
             </div>
 
             <div id="pageMessage" class="message" role="status" aria-live="polite"></div>
+            <div class="capture-progress" id="captureProgress" hidden>
+                <p id="progressLabel" aria-live="polite">Consultando documentos…</p>
+                <progress id="requiredProgress" max="6" value="0" aria-label="Recaudos obligatorios recibidos"></progress>
+                <button id="refreshDocuments" class="capture-secondary" type="button">Actualizar</button>
+            </div>
 
-            <form id="documentsForm" enctype="multipart/form-data" novalidate>
-                <div class="grid">
-                    <label class="upload-field">
-                        <span><strong>Foto de perfil del conductor</strong><small>Fotografía frontal, reciente, sin casco ni lentes oscuros y con el rostro claramente visible.</small></span>
-                        <input type="file" name="profile_photo" accept="image/jpeg,image/png,image/webp" required>
-                    </label>
-                    <label class="upload-field">
-                        <span><strong>Cédula de identidad</strong><small>Documento vigente y legible.</small></span>
-                        <input type="file" name="identity" accept="image/jpeg,image/png,image/webp,application/pdf" required>
-                    </label>
-                    <label class="upload-field">
-                        <span><strong>Licencia de conducir</strong><small>Correspondiente al tipo de vehículo.</small></span>
-                        <input type="file" name="driver_license" accept="image/jpeg,image/png,image/webp,application/pdf" required>
-                    </label>
-                    <label class="upload-field">
-                        <span><strong>Certificado de circulación</strong><small>Datos del vehículo y placa visibles.</small></span>
-                        <input type="file" name="vehicle_registration" accept="image/jpeg,image/png,image/webp,application/pdf" required>
-                    </label>
-                    <label class="upload-field">
-                        <span><strong>RCV vigente</strong><small>Póliza o certificado de responsabilidad civil.</small></span>
-                        <input type="file" name="rcv" accept="image/jpeg,image/png,image/webp,application/pdf" required>
-                    </label>
-                    <label class="upload-field">
-                        <span><strong>Fotografía del vehículo</strong><small>Vista clara donde pueda verificarse el estado general.</small></span>
-                        <input type="file" name="vehicle_photo" accept="image/jpeg,image/png,image/webp" required>
-                    </label>
-                    <label class="upload-field optional">
-                        <span><strong>Certificado de salud</strong><small>Solo cuando el equipo Higo lo haya solicitado.</small></span>
-                        <input type="file" name="health_certificate" accept="image/jpeg,image/png,image/webp,application/pdf">
-                    </label>
-                    <label class="upload-field optional">
-                        <span><strong>Datos para cobro directo</strong><small>Solo cuando el equipo Higo lo haya solicitado.</small></span>
-                        <input type="file" name="payment_details" accept="image/jpeg,image/png,image/webp,application/pdf">
-                    </label>
-                    <label class="upload-field optional">
-                        <span><strong>Otro requisito</strong><small>Archivo adicional indicado por el equipo.</small></span>
-                        <input type="file" name="other" accept="image/jpeg,image/png,image/webp,application/pdf">
-                    </label>
-                </div>
-
+            <form id="documentsForm" novalidate hidden>
                 <label class="confirm">
                     <input type="checkbox" id="confirmAccuracy" required>
                     <span>Confirmo que los documentos pertenecen al aspirante y que la información es auténtica y vigente.</span>
                 </label>
+                <p class="privacy">Guarda cada archivo por separado. Puedes volver con el mismo enlace sin perder los documentos recibidos.</p>
+                <div class="grid">
+                    <div class="upload-field" data-document="profile_photo">
+                        <label for="doc-profile_photo"><strong>Foto de perfil del conductor</strong><small>Fotografía frontal, reciente, sin casco ni lentes oscuros y con el rostro claramente visible.</small></label>
+                        <input type="file" id="doc-profile_photo" name="profile_photo" accept="image/jpeg,image/png,image/webp">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field" data-document="identity">
+                        <label for="doc-identity"><strong>Cédula de identidad</strong><small>Documento vigente y legible.</small></label>
+                        <input type="file" id="doc-identity" name="identity" accept="image/jpeg,image/png,image/webp,application/pdf">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field" data-document="driver_license">
+                        <label for="doc-driver_license"><strong>Licencia de conducir</strong><small>Correspondiente al tipo de vehículo.</small></label>
+                        <input type="file" id="doc-driver_license" name="driver_license" accept="image/jpeg,image/png,image/webp,application/pdf">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field" data-document="vehicle_registration">
+                        <label for="doc-vehicle_registration"><strong>Certificado de circulación</strong><small>Datos del vehículo y placa visibles.</small></label>
+                        <input type="file" id="doc-vehicle_registration" name="vehicle_registration" accept="image/jpeg,image/png,image/webp,application/pdf">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field" data-document="rcv">
+                        <label for="doc-rcv"><strong>RCV vigente</strong><small>Póliza o certificado de responsabilidad civil.</small></label>
+                        <input type="file" id="doc-rcv" name="rcv" accept="image/jpeg,image/png,image/webp,application/pdf">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field" data-document="vehicle_photo">
+                        <label for="doc-vehicle_photo"><strong>Fotografía del vehículo</strong><small>Vista clara donde pueda verificarse el estado general.</small></label>
+                        <input type="file" id="doc-vehicle_photo" name="vehicle_photo" accept="image/jpeg,image/png,image/webp">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field optional" data-document="health_certificate">
+                        <label for="doc-health_certificate"><strong>Certificado de salud</strong><small>Solo cuando el equipo Higo lo haya solicitado.</small></label>
+                        <input type="file" id="doc-health_certificate" name="health_certificate" accept="image/jpeg,image/png,image/webp,application/pdf">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field optional" data-document="payment_details">
+                        <label for="doc-payment_details"><strong>Datos para cobro directo</strong><small>Solo cuando el equipo Higo lo haya solicitado.</small></label>
+                        <input type="file" id="doc-payment_details" name="payment_details" accept="image/jpeg,image/png,image/webp,application/pdf">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                    <div class="upload-field optional" data-document="other">
+                        <label for="doc-other"><strong>Otro requisito</strong><small>Archivo adicional indicado por el equipo.</small></label>
+                        <input type="file" id="doc-other" name="other" accept="image/jpeg,image/png,image/webp,application/pdf">
+                    
+                        <p class="document-state" aria-live="polite">Consultando…</p><button class="save-document" type="button">Guardar archivo</button>
+                    </div>
+                </div>
+
+
 
                 <button id="submitDocuments" type="submit">Enviar documentos para revisión</button>
-                <p class="privacy">Al enviar, los archivos se vinculan al código de solicitud y quedan sujetos a la política de privacidad y al proceso de verificación de Higo.</p>
+                <p class="privacy">Al guardar, los archivos se vinculan al código de solicitud y quedan sujetos a la política de privacidad y al proceso de verificación de Higo.</p>
             </form>
         </section>
 
         <section class="help">
             <h2>¿Tienes problemas con el enlace?</h2>
-            <p>Escribe a <a href="mailto:admin@higodriver.com">admin@higodriver.com</a> indicando únicamente tu código de solicitud. No adjuntes documentos directamente al correo salvo que el equipo autorizado te lo indique.</p>
+            <p><a href="/status/">Solicita un enlace nuevo con tu código y correo registrado</a>. Si necesitas ayuda, escribe a <a href="mailto:admin@higodriver.com">admin@higodriver.com</a> indicando únicamente tu código. No adjuntes documentos al correo.</p>
         </section>
     </main>
 

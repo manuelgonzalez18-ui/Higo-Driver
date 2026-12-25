@@ -1,219 +1,135 @@
 (function () {
     'use strict';
-
-    var UPLOAD_ENDPOINT = 'https://higoapp.com/api/driver-application-documents.php';
-    var REQUIRED_FIELDS = [
-        'profile_photo',
-        'identity',
-        'driver_license',
-        'vehicle_registration',
-        'rcv',
-        'vehicle_photo'
-    ];
-    var MAX_FILE_SIZE = 8 * 1024 * 1024;
-    var MAX_TOTAL_SIZE = 30 * 1024 * 1024;
-
-    var labels = {
-        profile_photo: 'foto de perfil del conductor',
-        identity: 'cédula de identidad',
-        driver_license: 'licencia de conducir',
-        vehicle_registration: 'certificado de circulación',
-        rcv: 'RCV vigente',
-        vehicle_photo: 'fotografía del vehículo',
-        health_certificate: 'certificado de salud',
-        payment_details: 'datos para cobro directo',
-        other: 'otro requisito'
-    };
-
-    function safeJson(response) {
-        return response.text().then(function (text) {
-            if (!text) return {};
-            try { return JSON.parse(text); } catch (error) { return { ok: false, error: 'invalid_response' }; }
+    var API = 'https://higoapp.com/api/driver-application-progress.php';
+    var required = ['profile_photo','identity','driver_license','vehicle_registration','rcv','vehicle_photo'];
+    var limit = 8*1024*1024;
+    var form = document.getElementById('documentsForm');
+    if (!form) return;
+    var message = document.getElementById('pageMessage');
+    var confirm = document.getElementById('confirmAccuracy');
+    var finalButton = document.getElementById('submitDocuments');
+    var refresh = document.getElementById('refreshDocuments');
+    var cards = Array.from(form.querySelectorAll('[data-document]'));
+    var progress = document.getElementById('captureProgress');
+    var token = new URLSearchParams(location.hash.slice(1)).get('token') || new URLSearchParams(location.search).get('token') || '';
+    if (/^[A-Za-z0-9_-]{40,64}$/.test(token) && location.search) {
+        // Older emailed links used a query string. Keep reload support while removing the URL query.
+        try { history.replaceState(null, '', location.pathname + '#token=' + encodeURIComponent(token)); } catch (_) {}
+    }
+    var state = Object.create(null), busy = false, ready=false, closed=false;
+    function say(type,text) {
+        message.className='message show '+type;
+        message.textContent=text;
+    }
+    function validStatus(s) { return s==='pending'||s==='approved'; }
+    function render() {
+        var done=required.filter(function(k){return validStatus((state[k]||{}).status);}).length;
+        document.getElementById('requiredProgress').value=closed?6:done;
+        document.getElementById('progressLabel').textContent=closed?'Solicitud enviada para revisión':done+' de 6 recaudos obligatorios recibidos';
+        form.hidden=!ready||closed;
+        progress.hidden=false;
+        cards.forEach(function(card){
+            var kind=card.dataset.document, doc=state[kind]||{}, status=doc.status||'missing';
+            card.dataset.status=status;
+            var input=card.querySelector('input'), button=card.querySelector('button'), line=card.querySelector('.document-state');
+            var accepted=validStatus(status);
+            line.textContent=status==='approved'?'Aprobado':status==='pending'?'Recibido · pendiente de revisión':status==='rejected'?'Corrección solicitada'+(doc.notes?': '+doc.notes:''):'Pendiente de cargar';
+            input.disabled=busy||accepted||closed;
+            button.disabled=busy||accepted||closed||!ready;
+            button.textContent=status==='rejected'?'Guardar corrección':accepted?'Archivo recibido':'Guardar archivo';
         });
+        finalButton.disabled=busy||done!==6||!ready||closed;
+        refresh.disabled=busy;
     }
-
-    function showMessage(type, html) {
-        var message = document.getElementById('pageMessage');
-        if (!message) return;
-        message.className = 'message show ' + type;
-        message.innerHTML = html;
-        message.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    async function call(mode,extras,timeout) {
+        var controller=new AbortController();
+        var timer=setTimeout(function(){controller.abort();},timeout||60000);
+        try {
+            var response=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+                referrerPolicy:'no-referrer',body:JSON.stringify(Object.assign({mode:mode,token:token},extras||{})),signal:controller.signal});
+            var d=await response.json().catch(function(){return {};});
+            if(!response.ok||!d.ok) {
+                var e=new Error(d.error||'unavailable'); e.code=d.error||'unavailable'; throw e;
+            }
+            return d;
+        } finally { clearTimeout(timer); }
     }
-
-    function formatError(code, detail) {
-        var messages = {
-            invalid_or_expired_token: 'Este enlace no es válido, está siendo utilizado o ya venció. Solicita uno nuevo al equipo Higo.',
-            documents_not_expected: 'La solicitud no está habilitada actualmente para recibir documentos.',
-            no_documents: 'El servidor no recibió los archivos seleccionados. Recarga la página, vuelve a seleccionarlos e intenta nuevamente.',
-            missing_required_document: 'Falta un documento obligatorio: ' + (labels[detail] || detail || 'requisito sin identificar') + '.',
-            invalid_file_size: 'El archivo de ' + (labels[detail] || detail || 'uno de los requisitos') + ' supera el máximo permitido de 8 MB o está vacío.',
-            total_upload_too_large: 'El conjunto de archivos supera el máximo permitido de 30 MB.',
-            request_too_large: 'La carga supera el límite permitido por el servidor. Reduce el tamaño de las imágenes o archivos e intenta nuevamente.',
-            invalid_file_type: 'El archivo de ' + (labels[detail] || detail || 'uno de los requisitos') + ' no tiene un formato permitido.',
-            upload_failed: 'No se pudo leer el archivo de ' + (labels[detail] || detail || 'uno de los requisitos') + '. Vuelve a seleccionarlo.',
-            document_upload_not_completed: 'La carga no pudo finalizar de forma segura. Ningún envío incompleto será procesado; intenta nuevamente.',
-            upstream_unavailable: 'El servicio de verificación está temporalmente no disponible.',
-            rate_limited: 'Has realizado varios intentos. Espera un minuto antes de volver a enviar.',
-            invalid_response: 'El servidor no pudo procesar la carga. Recarga la página e intenta nuevamente.'
+    function errorText(e) {
+        var map={
+          invalid_or_expired_token:'Este enlace venció o no está habilitado. Solicita otro enlace desde el seguimiento de tu solicitud.',
+          link_busy_or_expired:'Hay una carga en proceso o el enlace venció. Actualiza y vuelve a intentar.',
+          invalid_file_size:'El archivo está vacío o supera 8 MB.',
+          invalid_file_type:'El formato del archivo no está permitido o la imagen está dañada.',
+          confirmation_required:'Confirma que la documentación es auténtica y vigente.',
+          missing_required_document:'Completa los seis recaudos obligatorios antes de enviar.',
+          rate_limited:'Espera un momento antes de volver a intentar.',
+          upload_not_confirmed:'No se pudo confirmar la carga. Actualiza antes de volver a intentarlo. Los archivos ya recibidos se conservan.'
         };
-        return messages[code] || ('No pudimos completar el envío.' + (detail ? ' Archivo: ' + detail : ''));
+        return map[e.code]||'No pudimos confirmar la operación. Comprueba tu conexión y pulsa Actualizar.';
     }
-
-    function selectedFile(input) {
-        return input && input.files && input.files.length ? input.files[0] : null;
+    async function reload() {
+        var value=await call('status',{},15000);
+        state=value.documents||{}; ready=true; closed=!!value.closed;
+        render();
+        if(closed) say('success','Tus recaudos fueron enviados. El equipo Higo los revisará y te notificará el resultado.');
     }
-
-    function fileToPayload(file) {
-        return new Promise(function (resolve, reject) {
-            var reader = new FileReader();
-            reader.onerror = function () {
-                reject(new Error('No se pudo leer el archivo ' + String(file.name || '') + '.'));
-            };
-            reader.onload = function () {
-                var result = String(reader.result || '');
-                var separator = result.indexOf(',');
-                if (separator < 0) {
-                    reject(new Error('No se pudo preparar el archivo ' + String(file.name || '') + '.'));
-                    return;
-                }
-                resolve({
-                    name: String(file.name || 'documento').slice(0, 180),
-                    mime: String(file.type || 'application/octet-stream'),
-                    size: file.size,
-                    data_base64: result.slice(separator + 1)
-                });
+    function encode(file) {
+        return new Promise(function(resolve,reject){
+            var reader=new FileReader();
+            reader.onerror=reject;
+            reader.onload=function(){
+                var value=String(reader.result||''), i=value.indexOf(',');
+                if(i<0) {reject(new Error('unavailable'));return;}
+                resolve({name:String(file.name||'documento').slice(0,180),size:file.size,data_base64:value.slice(i+1)});
             };
             reader.readAsDataURL(file);
         });
     }
-
-    function prepareFiles(form, button) {
-        var inputs = Array.prototype.slice.call(form.querySelectorAll('input[type="file"]'));
-        var files = {};
-        var sequence = Promise.resolve();
-
-        inputs.forEach(function (input) {
-            var file = selectedFile(input);
-            if (!file) return;
-            sequence = sequence.then(function () {
-                button.textContent = 'Preparando ' + (labels[input.name] || 'documento') + '…';
-                return fileToPayload(file).then(function (payload) {
-                    files[input.name] = payload;
-                });
-            });
-        });
-
-        return sequence.then(function () { return files; });
+    async function checkedReload(showErrors) {
+        try { await reload(); }
+        catch(e) { if(e.code==='invalid_or_expired_token'){ready=false;closed=false;} if(showErrors)say('error',errorText(e)); }
     }
-
-    document.addEventListener('DOMContentLoaded', function () {
-        var form = document.getElementById('documentsForm');
-        var button = document.getElementById('submitDocuments');
-        var confirmAccuracy = document.getElementById('confirmAccuracy');
-        if (!form || !button) return;
-
-        var token = new URLSearchParams(window.location.search).get('token') || '';
-        if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) {
-            button.disabled = true;
-            showMessage('error', '<strong>Enlace no válido.</strong><br>Solicita un nuevo enlace seguro al equipo Higo.');
-            return;
-        }
-
-        form.querySelectorAll('input[type="file"]').forEach(function (input) {
-            input.addEventListener('change', function () {
-                var file = selectedFile(input);
-                if (!file) return;
-                if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
-                    var fileName = String(file.name || '').replace(/[&<>"']/g, '');
-                    input.value = '';
-                    showMessage('error', 'El archivo <strong>' + fileName + '</strong> está vacío o supera 8 MB.');
-                }
-            });
-        });
-
-        form.addEventListener('submit', function (event) {
-            event.preventDefault();
-
-            var missing = REQUIRED_FIELDS.filter(function (field) {
-                return !selectedFile(form.elements[field]);
-            });
-            if (missing.length) {
-                showMessage('error', '<strong>Faltan documentos obligatorios.</strong><br>Selecciona: ' + missing.map(function (field) {
-                    return labels[field];
-                }).join(', ') + '.');
-                var firstMissing = form.elements[missing[0]];
-                if (firstMissing && typeof firstMissing.focus === 'function') firstMissing.focus();
-                return;
-            }
-
-            if (!confirmAccuracy || !confirmAccuracy.checked) {
-                showMessage('error', '<strong>Falta la confirmación.</strong><br>Marca la casilla de autenticidad antes de enviar.');
-                if (confirmAccuracy) confirmAccuracy.focus();
-                return;
-            }
-
-            var totalSize = 0;
-            var invalidFile = null;
-            form.querySelectorAll('input[type="file"]').forEach(function (input) {
-                var file = selectedFile(input);
-                if (!file) return;
-                totalSize += file.size;
-                if (!invalidFile && (file.size <= 0 || file.size > MAX_FILE_SIZE)) invalidFile = input.name;
-            });
-            if (invalidFile) {
-                showMessage('error', '<strong>Archivo no válido.</strong><br>' + formatError('invalid_file_size', invalidFile));
-                return;
-            }
-            if (totalSize > MAX_TOTAL_SIZE) {
-                showMessage('error', '<strong>La carga es demasiado grande.</strong><br>' + formatError('total_upload_too_large'));
-                return;
-            }
-
-            var original = button.textContent;
-            button.disabled = true;
-            button.textContent = 'Preparando documentos…';
-            showMessage('success', 'Estamos preparando y enviando los documentos de forma segura. No cierres esta ventana.');
-
-            prepareFiles(form, button)
-                .then(function (files) {
-                    button.textContent = 'Enviando documentos para revisión…';
-                    return fetch(UPLOAD_ENDPOINT, {
-                        method: 'POST',
-                        mode: 'cors',
-                        credentials: 'omit',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            token: token,
-                            files: files
-                        })
-                    });
-                })
-                .then(function (response) {
-                    return safeJson(response).then(function (body) {
-                        if (response.status === 413 && !body.error) body.error = 'request_too_large';
-                        return { response: response, body: body };
-                    });
-                })
-                .then(function (result) {
-                    if (!result.response.ok || !result.body.ok) {
-                        throw new Error(formatError(result.body.error, result.body.detail));
-                    }
-                    form.hidden = true;
-                    var code = String(result.body.application_id || '');
-                    var statusUrl = '/status/?id=' + encodeURIComponent(code);
-                    showMessage('success', '<strong>Documentos recibidos correctamente.</strong><br>El equipo Higo los revisará y te notificará por correo.<br><br><a href="' + statusUrl + '">Consultar el estado de la solicitud →</a>');
-                })
-                .catch(function (error) {
-                    var rawMessage = String(error && error.message ? error.message : '');
-                    var message = /failed to fetch|networkerror|load failed/i.test(rawMessage)
-                        ? 'No fue posible conectar con el servidor. Verifica tu conexión a internet, mantén esta página abierta y vuelve a intentarlo. Los documentos no se marcaron como enviados.'
-                        : (rawMessage || 'Intenta nuevamente.');
-                    showMessage('error', '<strong>No se pudo completar el envío.</strong><br>' + message);
-                    button.disabled = false;
-                    button.textContent = original;
-                });
+    refresh.addEventListener('click',async function(){
+        if(busy)return; busy=true;render();
+        try { await reload(); if(!closed)say('success','Estado actualizado. Los recaudos recibidos se conservan.'); }
+        catch(e){say('error',errorText(e));} finally {busy=false;render();}
+    });
+    cards.forEach(function(card){
+        card.querySelector('button').addEventListener('click',async function(){
+            var kind=card.dataset.document, input=card.querySelector('input'),file=input.files[0];
+            if(busy||!ready||closed||validStatus((state[kind]||{}).status))return;
+            if(!confirm.checked){say('error','Confirma que los documentos son auténticos y vigentes.');confirm.focus();return;}
+            if(!file||file.size<1||file.size>limit){say('error','Selecciona un archivo legible de hasta 8 MB.');return;}
+            busy=true;render();say('success','Guardando archivo. Mantén abierta esta página…');
+            try{
+                await call('save',{document_type:kind,file:await encode(file),confirm_accuracy:true},65000);
+                // The response confirms durable metadata. Preserve it if the refresh temporarily fails.
+                state[kind]={status:'pending'};
+                input.value='';
+                await checkedReload(false);
+                say('success','Archivo recibido. Puedes continuar o regresar más tarde.');
+            } catch(e){
+                await checkedReload(false);
+                if(validStatus((state[kind]||{}).status)) {input.value='';say('success','El archivo ya está recibido.');}
+                else say('error',errorText(e));
+            } finally{busy=false;render();}
         });
     });
+    form.addEventListener('submit',async function(event){
+        event.preventDefault();
+        if(busy||!ready||closed||!required.every(function(k){return validStatus((state[k]||{}).status);}))return;
+        if(!confirm.checked){say('error','Confirma que los documentos son auténticos y vigentes.');return;}
+        busy=true;render();say('success','Enviando expediente para revisión…');
+        try {
+            await call('finish',{confirm_accuracy:true},65000);closed=true;
+            say('success','Documentos enviados para revisión. Todavía no has sido aprobado como conductor.');
+        } catch(e){
+            await checkedReload(false);
+            if(!closed)say('error',errorText(e));
+        } finally{busy=false;render();}
+    });
+    // Refresh always remains available after a network error, even before first success.
+    if(!/^[A-Za-z0-9_-]{40,64}$/.test(token)){say('error','Enlace no válido. Solicita otro desde el seguimiento.');return;}
+    busy=true;say('success','Consultando los recaudos recibidos…');render();
+    checkedReload(true).finally(function(){busy=false;render();progress.hidden=false;if(ready&&!closed)say('success','Carga cada recaudo individualmente. Tu progreso se guarda.');});
 })();
